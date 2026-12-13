@@ -36,6 +36,8 @@ const schema = z.object({
   CANDLE_BACKFILL: z.coerce.number().int().min(1).max(1000).default(500),
 
   SYNC_TIMEOUT_S: z.coerce.number().int().min(10).default(120),
+  // Only this many days of trade history are requested from MetaApi (the bot does not need old history).
+  HISTORY_DAYS: z.coerce.number().int().min(1).max(30).default(2),
   UNHEALTHY_GRACE_MS: z.coerce.number().int().min(5000).default(45000),
   QUOTE_STALE_MS: z.coerce.number().int().min(0).default(90000),
 
