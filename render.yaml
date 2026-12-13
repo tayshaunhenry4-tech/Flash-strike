@@ -1,0 +1,42 @@
+# Render Blueprint: New > Blueprint > connect your GitHub repo.
+databases:
+  - name: flash-strike-db
+    plan: basic-256mb        # change if Render renames plans; any Postgres plan works
+    databaseName: flashstrike
+    user: flash
+
+services:
+  - type: web
+    name: flash-strike-api
+    runtime: node
+    plan: starter            # keep always-on: the broker connection must stay alive
+    region: oregon
+    buildCommand: npm install --include=dev && npm run build   # dev deps (typescript) are needed to build
+    startCommand: node dist/index.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: flash-strike-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "false"
+      - key: METAAPI_TOKEN
+        sync: false          # you paste this in the Render dashboard
+      - key: METAAPI_ACCOUNT_ID
+        sync: false
+      - key: REQUIRE_DEMO
+        value: "true"
+      - key: SYMBOLS
+        value: "Volatility 50 Index,Volatility 25 Index"
+      - key: TIMEFRAMES
+        value: "15m,5m,1m"
+      - key: CANDLE_BACKFILL
+        value: "500"
+      - key: ADMIN_KEY
+        generateValue: true  # Render creates a random key; read it in the dashboard
