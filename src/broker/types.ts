@@ -45,6 +45,8 @@ export interface BrokerStatus {
   connectedToBroker: boolean;
   accountType: string | null; // ACCOUNT_TRADE_MODE_DEMO / _REAL / _CONTEST
   server: string | null;
+  hasAccountInfo?: boolean;
+  specCount?: number;
   symbols: string[];
   lastQuoteAt: string | null;
   quoteAgeMs: number | null;
