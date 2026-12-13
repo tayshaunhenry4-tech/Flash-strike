@@ -176,8 +176,10 @@ export class BrokerManager extends EventEmitter {
       synchronized: Boolean(this.connection?.synchronized),
       connectedToTerminal: Boolean(ts?.connected),
       connectedToBroker: Boolean(ts?.connectedToBroker),
-      accountType: this.accountType,
-      server: this.server,
+      accountType: this.accountType ?? ts?.accountInformation?.type ?? null,
+      server: this.server ?? ts?.accountInformation?.server ?? null,
+      hasAccountInfo: Boolean(ts?.accountInformation),
+      specCount: ts?.specifications?.length ?? 0,
       symbols: this.cfg.SYMBOLS,
       lastQuoteAt: freshest ? new Date(freshest).toISOString() : null,
       quoteAgeMs: freshest ? Date.now() - freshest : null,
@@ -259,12 +261,24 @@ export class BrokerManager extends EventEmitter {
     await account.waitConnected(this.cfg.SYNC_TIMEOUT_S);
     this.account = account;
 
-    const connection = account.getStreamingConnection();
+    // Skip old trade history: downloading it can take very long (or never finish) and the bot does not use it.
+    const historyDays = this.cfg.HISTORY_DAYS ?? 2;
+    const connection = account.getStreamingConnection(undefined, new Date(Date.now() - historyDays * 86_400_000));
     this.connection = connection;
     await connection.connect();
 
     this.setState('synchronizing');
-    await connection.waitSynchronized({ timeoutInSeconds: this.cfg.SYNC_TIMEOUT_S });
+    try {
+      await connection.waitSynchronized({ timeoutInSeconds: this.cfg.SYNC_TIMEOUT_S });
+    } catch (err) {
+      // Full sync (incl. trade history) did not finish. If the live data we need has arrived, carry on.
+      const missing = this.missingCoreState(connection);
+      if (missing.length > 0) {
+        throw new Error(`${errMsg(err)} | core state still missing: ${missing.join(', ')}`);
+      }
+      this.log.warn({ err: errMsg(err) }, 'history sync did not finish; continuing with live account data');
+      this.event('history_sync_skipped', { error: errMsg(err) });
+    }
 
     const info = connection.terminalState.accountInformation;
     this.accountType = info?.type ?? null;
@@ -293,6 +307,17 @@ export class BrokerManager extends EventEmitter {
     this.readySince = Date.now();
     this.lastError = null;
     this.setState('ready');
+  }
+
+  /** What the bot actually needs from the terminal. Empty list = ready. */
+  private missingCoreState(connection: any): string[] {
+    const ts = connection?.terminalState;
+    const missing: string[] = [];
+    if (!ts?.connected) missing.push('terminal connection');
+    if (!ts?.connectedToBroker) missing.push('broker connection');
+    if (!ts?.accountInformation) missing.push('account information');
+    if (!ts?.specifications || ts.specifications.length === 0) missing.push('symbol specifications');
+    return missing;
   }
 
   private async waitForQuotes(timeoutMs: number): Promise<void> {
