@@ -129,6 +129,10 @@ export function compare(
 const f2 = (x: number) => x.toFixed(2);
 const f3 = (x: number) => x.toFixed(3);
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const hhmm = (ms: number) => new Date(ms).toISOString().slice(5, 16).replace('T', ' ');
+const px = (x: number) => x.toFixed(Math.abs(x) < 1000 ? 4 : 2);
+/** Rejections that happen AFTER a setup fired, when the order is being built or filled. */
+const PLAN_REJECTS = ['spread_too_wide', 'stop_too_wide', 'no_room', 'fill_beyond_stop'];
 
 function block(label: string, m: Metrics): string[] {
   return [
@@ -185,9 +189,24 @@ export function buildReport(runs: SymbolRun[], params: BtParams, extra: { days: 
     const reasons = (['tp', 'sl', 'be', 'kill'] as const).map((r) => `${r} ${all.filter((t) => t.reason === r).length}`).join(', ');
     L.push(`Exits: ${reasons}`);
 
-    const top = Object.entries(bt.noTrade).sort((a, b) => b[1] - a[1]).slice(0, 8);
-    L.push('Top NO TRADE reasons:');
-    for (const [code, c] of top) L.push(`  ${code}: ${c}`);
+    const rej = PLAN_REJECTS.map((c) => [c, bt.noTrade[c] ?? 0] as const);
+    L.push('Signal funnel (M1 bars where the rules said go):');
+    L.push(`  signals: ${bt.signals}`);
+    for (const [c, n] of rej) if (n > 0) L.push(`  - rejected at order time, ${c}: ${n}`);
+    L.push(`  = trades opened: ${all.length}`);
+    L.push('  (one setup can stay valid for several M1 bars, so one opportunity may count more than once)');
+
+    const reasons2 = Object.entries(bt.noTrade)
+      .filter(([c]) => !PLAN_REJECTS.includes(c))
+      .sort((a, b) => b[1] - a[1]);
+    L.push('NO TRADE reasons before a signal (all of them):');
+    for (const [code, c] of reasons2) L.push(`  ${code}: ${c}`);
+
+    L.push(`Trades (${all.length}, times in UTC):`);
+    for (const t of all.slice(0, 150)) {
+      L.push(`  ${hhmm(t.openedAt)} ${t.side.toUpperCase()} ${t.setup} ${px(t.entry)} -> ${px(t.exit)}  ${t.r >= 0 ? '+' : ''}${f2(t.r)}R ${t.reason}`);
+    }
+    if (all.length > 150) L.push(`  ...and ${all.length - 150} more`);
     L.push('');
   }
 
