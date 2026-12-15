@@ -73,7 +73,7 @@ export function registerBacktestRoutes(app: FastifyInstance, deps: { cfg: Config
         if (!running && !broker.isReady()) return reply.code(503).send({ error: 'broker not ready yet, try again in a minute' });
         let job = running;
         if (!job) {
-          const days = Math.min(Math.max(Number(req.query.days) || 30, 3), 60);
+          const days = Math.min(Math.max(Number(req.query.days) || 30, 3), 180);
           const split = Math.min(Math.max(Number(req.query.split) || 0.7, 0.5), 0.9);
           const slip = Math.min(Math.max(Number(req.query.slip ?? 0.5), 0), 5);
           job = { id: Date.now().toString(36), status: 'running', lines: [`Started: ${days} days, split ${split}, slippage ${slip} x spread`], report: null, startedAt: Date.now() };
