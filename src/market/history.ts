@@ -70,8 +70,21 @@ export async function loadCandles(
   const seen = new Map<number, Candle>();
   let cursor = new Date(now);
   let pages = 0;
+  let hitLimit = false;
   for (;;) {
-    const batch = await broker.getCandles(symbol, tf, 1000, cursor);
+    let batch: Candle[];
+    try {
+      batch = await broker.getCandles(symbol, tf, 1000, cursor);
+    } catch (err) {
+      // The broker only keeps a limited number of candles (about 100,000 per timeframe).
+      // When we run off the end of it, keep what we already have instead of failing.
+      const msg = err instanceof Error ? err.message : String(err);
+      if (seen.size > 0 && /history not found|marketDataError/i.test(msg)) {
+        hitLimit = true;
+        break;
+      }
+      throw err;
+    }
     pages++;
     if (batch.length === 0) break;
     let added = 0;
@@ -90,6 +103,10 @@ export async function loadCandles(
   }
   const all = [...seen.values()].filter((c) => new Date(c.time).getTime() >= fromMs).sort((a, b) => a.time.localeCompare(b.time));
   for (let i = 0; i < all.length; i += 5000) await upsertCandles(pool, all.slice(i, i + 5000));
-  progress(`${symbol} ${tf}: ${all.length} candles loaded (${pages} calls)`);
+  const coveredDays = all.length ? Math.round((now - new Date(all[0].time).getTime()) / 86_400_000) : 0;
+  progress(
+    `${symbol} ${tf}: ${all.length} candles loaded (${pages} calls)` +
+      (hitLimit ? `. Broker history ends after about ${coveredDays} days, using that.` : ''),
+  );
   return all;
 }
