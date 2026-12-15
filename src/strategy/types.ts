@@ -104,7 +104,7 @@ export const STRATEGY = {
   minMinutesBetweenEntries: 5,
   breakout: { maxAgeBars: 40, breakAtr: 0.1, minBarsAgo: 3, retestBars: 4, touchUpAtr: 0.25, touchDownAtr: 0.5 },
   pullback: { lookbackBars: 8, touchAtr: 0.3 },
-  srBounce: { touchBars: 3, touchUpAtr: 0.25, touchDownAtr: 0.5, m15SwingLookbackBars: 500 },
+  srBounce: { touchBars: 3, touchUpAtr: 0.25, touchDownAtr: 0.5, m15SwingLookbackBars: 100 },
   trigger: { maxRangeAtr1: 1.8, pinWickToBody: 2, pinCloseOuterFrac: 0.4 },
   dup: { levelAtr: 0.3, levelWindowMin: 60 },
   stop: { bufferAtr: 0.25, minAtr: 0.8, maxAtr: 3.0 },
