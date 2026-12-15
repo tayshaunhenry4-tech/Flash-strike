@@ -53,7 +53,10 @@ async function runJob(job: Job, deps: { cfg: Config; broker: BrokerManager; pool
       runs.push({ symbol, bt, splitT: m1.bars[Math.floor(m1.bars.length * q.split)].t });
       log(`${symbol} done: ${bt.trades.length} trades`);
     }
-    job.report = buildReport(runs, params, { days: q.days, split: q.split, slipFactor: q.slip });
+    // Report the window actually tested (the broker may hold less history than requested).
+    const testedDays = Math.max(1, Math.round(Math.min(...runs.map((r) => (r.bt.endT - r.bt.startT) / 86_400_000))));
+    if (testedDays < q.days - 1) log(`Requested ${q.days} days, but the broker only had about ${testedDays} days of 1-minute data.`);
+    job.report = buildReport(runs, params, { days: testedDays, split: q.split, slipFactor: q.slip });
     job.status = 'done';
   } catch (err) {
     job.status = 'error';
