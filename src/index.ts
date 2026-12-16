@@ -5,6 +5,8 @@ import { runMigrations } from './db/migrate';
 import { BrokerManager } from './broker/manager';
 import { backfillCandles } from './market/backfill';
 import { buildServer } from './server';
+import { TradingEngine } from './trading/engine';
+import { PgStore } from './trading/pg-store';
 import type { BrokerEvent, BrokerState } from './broker/types';
 
 async function main() {
@@ -28,7 +30,13 @@ async function main() {
     if (s === 'ready') void backfillCandles(broker, pool, cfg, log);
   });
 
-  const app = buildServer({ cfg, broker, pool, logger: log });
+  const store = new PgStore(pool);
+  const tradeSymbols = cfg.TRADE_SYMBOLS.length ? cfg.TRADE_SYMBOLS : [cfg.SYMBOLS[0]];
+  const engine = new TradingEngine(broker, store, log, { symbols: tradeSymbols });
+  log.warn({ tradeSymbols }, 'demo trading engine created (OFF until you enable it)');
+  const engineTimer = setInterval(() => void engine.tick(), 1000);
+
+  const app = buildServer({ cfg, broker, pool, logger: log, engine, store });
   await app.listen({ port: cfg.PORT, host: '0.0.0.0' });
   broker.start(); // runs in the background; /health reports progress
 
@@ -37,6 +45,7 @@ async function main() {
     if (closing) return;
     closing = true;
     log.info({ sig }, 'shutting down');
+    clearInterval(engineTimer);
     await broker.stop().catch(() => undefined);
     await app.close().catch(() => undefined);
     await pool.end().catch(() => undefined);
