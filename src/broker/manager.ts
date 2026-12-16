@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import MetaApi from 'metaapi.cloud-sdk';
 import type { Config } from '../config';
+import type { AccountInfo, BrokerPosition, Deal, SymbolSpec, TradingApi } from '../trading/engine';
 import type { Logger } from '../logger';
 import {
   FatalBrokerError,
@@ -24,7 +25,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * if the connection stays unhealthy past a grace period (or a connect attempt
  * fails), tears everything down and rebuilds it with exponential backoff.
  */
-export class BrokerManager extends EventEmitter {
+export class BrokerManager extends EventEmitter implements TradingApi {
   private api: any = null;
   private account: any = null;
   private connection: any = null;
@@ -166,6 +167,84 @@ export class BrokerManager extends EventEmitter {
     });
     out.sort((a, b) => a.time.localeCompare(b.time));
     return out;
+  }
+
+  // ---------- trading interface (used by the demo trading engine) ----------
+
+  ready(): boolean {
+    return this.isReady();
+  }
+
+  accountInfo(): AccountInfo | null {
+    const i = this.connection?.terminalState?.accountInformation;
+    if (!i) return null;
+    return { balance: i.balance, equity: i.equity, margin: i.margin ?? 0, freeMargin: i.freeMargin ?? i.equity - (i.margin ?? 0), type: i.type ?? null };
+  }
+
+  positions(): BrokerPosition[] {
+    const list: any[] = this.connection?.terminalState?.positions ?? [];
+    return list.map((p) => ({
+      id: String(p.id),
+      symbol: p.symbol,
+      side: p.type === 'POSITION_TYPE_SELL' ? 'sell' : 'buy',
+      volume: p.volume,
+      openPrice: p.openPrice,
+      sl: p.stopLoss ?? null,
+      tp: p.takeProfit ?? null,
+      clientId: p.clientId ?? null,
+      profit: p.profit ?? 0,
+      time: new Date(p.time).getTime(),
+    }));
+  }
+
+  spec(symbol: string): SymbolSpec | null {
+    const s = this.getSymbolSpec(symbol) as any;
+    if (!s) return null;
+    return { tickSize: s.tickSize, minVolume: s.minVolume, maxVolume: s.maxVolume, volumeStep: s.volumeStep, contractSize: s.contractSize };
+  }
+
+  quote(symbol: string): { bid: number; ask: number; time: number } | null {
+    const p = this.connection?.terminalState?.price(symbol);
+    return p ? { bid: p.bid, ask: p.ask, time: new Date(p.time).getTime() } : null;
+  }
+
+  candles(symbol: string, tf: Timeframe, limit: number): Promise<Candle[]> {
+    return this.getCandles(symbol, tf, limit);
+  }
+
+  async marginPerLot(symbol: string, side: 'buy' | 'sell', price: number): Promise<number> {
+    const r = await this.connection.calculateMargin({ symbol, type: side === 'buy' ? 'ORDER_TYPE_BUY' : 'ORDER_TYPE_SELL', volume: 1, openPrice: price });
+    return Number(r?.margin ?? 0);
+  }
+
+  async placeMarket(o: { symbol: string; side: 'buy' | 'sell'; volume: number; sl: number; tp: number; clientId: string; comment: string }): Promise<{ positionId: string | null }> {
+    if (!this.connection || !this.isReady()) throw new Error('broker not ready');
+    const opts = { comment: o.comment, clientId: o.clientId };
+    const res = o.side === 'buy'
+      ? await this.connection.createMarketBuyOrder(o.symbol, o.volume, o.sl, o.tp, opts)
+      : await this.connection.createMarketSellOrder(o.symbol, o.volume, o.sl, o.tp, opts);
+    return { positionId: res?.positionId ? String(res.positionId) : null };
+  }
+
+  async modifyStop(positionId: string, sl: number, tp: number | null): Promise<void> {
+    await this.connection.modifyPosition(positionId, sl, tp ?? undefined);
+  }
+
+  async closeById(positionId: string): Promise<void> {
+    await this.connection.closePosition(positionId, {});
+  }
+
+  dealsFor(positionId: string): Deal[] {
+    const deals: any[] = this.connection?.historyStorage?.getDealsByPosition(positionId) ?? [];
+    return deals.map((d) => ({
+      positionId: String(d.positionId),
+      entryType: d.entryType,
+      price: d.price,
+      profit: d.profit ?? 0,
+      commission: d.commission ?? 0,
+      swap: d.swap ?? 0,
+      time: new Date(d.time).getTime(),
+    }));
   }
 
   status(): BrokerStatus {
