@@ -6,10 +6,12 @@ import { dbPing } from './db/pool';
 import type { Timeframe } from './broker/types';
 import { evaluateLive } from './strategy/live';
 import { makeAdminHook, registerBacktestRoutes } from './routes-backtest';
+import { registerControlRoutes } from './routes-control';
+import type { TradeStore, TradingEngine } from './trading/engine';
 
 const startedAt = Date.now();
 
-export function buildServer(deps: { cfg: Config; broker: BrokerManager; pool: Pool; logger: any }): FastifyInstance {
+export function buildServer(deps: { cfg: Config; broker: BrokerManager; pool: Pool; logger: any; engine?: TradingEngine; store?: TradeStore }): FastifyInstance {
   const { cfg, broker, pool } = deps;
   const app = Fastify({ loggerInstance: deps.logger });
 
@@ -75,6 +77,7 @@ export function buildServer(deps: { cfg: Config; broker: BrokerManager; pool: Po
   }, { prefix: '/api/debug' });
 
   registerBacktestRoutes(app, { cfg, broker, pool });
+  if (deps.engine && deps.store) registerControlRoutes(app, { cfg, engine: deps.engine, store: deps.store });
 
   return app;
 }
