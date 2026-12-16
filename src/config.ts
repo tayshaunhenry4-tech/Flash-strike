@@ -32,6 +32,8 @@ const schema = z.object({
   REQUIRE_DEMO: bool(true),
 
   SYMBOLS: csv('Volatility 50 Index,Volatility 25 Index'),
+  // Symbols the bot may place demo trades on. Empty = only the first symbol in SYMBOLS.
+  TRADE_SYMBOLS: csv(''),
   TIMEFRAMES: csv('15m,5m,1m'),
   CANDLE_BACKFILL: z.coerce.number().int().min(1).max(1000).default(500),
 
